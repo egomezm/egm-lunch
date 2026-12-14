@@ -8,12 +8,12 @@ type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; st
 async function fetchHistory(): Promise<RawHistory> {
   if (!supabase) throw new Error('Supabase is not configured')
   const [sessions, participants, options, vetoes, ballots, reviews] = await Promise.all([
-    supabase.from('sessions').select('*').limit(1000),
-    supabase.from('participants').select('*').limit(5000),
-    supabase.from('options').select('*').limit(5000),
-    supabase.from('vetoes').select('*').limit(5000),
-    supabase.from('ballots').select('*').limit(5000),
-    supabase.from('reviews').select('*').limit(5000),
+    supabase.from('lunch_sessions').select('*').limit(1000),
+    supabase.from('lunch_participants').select('*').limit(5000),
+    supabase.from('lunch_options').select('*').limit(5000),
+    supabase.from('lunch_vetoes').select('*').limit(5000),
+    supabase.from('lunch_ballots').select('*').limit(5000),
+    supabase.from('lunch_reviews').select('*').limit(5000),
   ])
   const failure = [sessions, participants, options, vetoes, ballots].find((r) => r.error)
   if (failure?.error) throw new Error(failure.error.message)

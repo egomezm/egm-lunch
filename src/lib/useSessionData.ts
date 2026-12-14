@@ -11,7 +11,7 @@ type State =
 async function fetchAll(code: string): Promise<SessionData | null> {
   if (!supabase) throw new Error('Supabase is not configured')
   const { data: session, error } = await supabase
-    .from('sessions')
+    .from('lunch_sessions')
     .select('*')
     .eq('code', code)
     .maybeSingle<Session>()
@@ -19,16 +19,16 @@ async function fetchAll(code: string): Promise<SessionData | null> {
   if (!session) return null
 
   const [participants, options, vetoes, ballots] = await Promise.all([
-    supabase.from('participants').select('*').eq('session_id', session.id),
-    supabase.from('options').select('*').eq('session_id', session.id).order('created_at'),
-    supabase.from('vetoes').select('*').eq('session_id', session.id),
-    supabase.from('ballots').select('*').eq('session_id', session.id),
+    supabase.from('lunch_participants').select('*').eq('session_id', session.id),
+    supabase.from('lunch_options').select('*').eq('session_id', session.id).order('created_at'),
+    supabase.from('lunch_vetoes').select('*').eq('session_id', session.id),
+    supabase.from('lunch_ballots').select('*').eq('session_id', session.id),
   ])
   const failure = [participants, options, vetoes, ballots].find((r) => r.error)
   if (failure?.error) throw new Error(failure.error.message)
 
   // Reviews are optional: before migration-003 is run the table is missing, so don't fail the app.
-  const reviews = await supabase.from('reviews').select('*').eq('session_id', session.id)
+  const reviews = await supabase.from('lunch_reviews').select('*').eq('session_id', session.id)
 
   return {
     session,
@@ -70,7 +70,7 @@ export function useSessionData(code: string) {
       timer.current = window.setTimeout(() => void refresh(), 150)
     }
     let channel = supabase.channel(`session-${sessionId}`)
-    for (const table of ['participants', 'options', 'vetoes', 'ballots']) {
+    for (const table of ['lunch_participants', 'lunch_options', 'lunch_vetoes', 'lunch_ballots']) {
       channel = channel.on(
         'postgres_changes',
         { event: '*', schema: 'public', table, filter: `session_id=eq.${sessionId}` },
@@ -79,7 +79,7 @@ export function useSessionData(code: string) {
     }
     channel = channel.on(
       'postgres_changes',
-      { event: '*', schema: 'public', table: 'sessions', filter: `id=eq.${sessionId}` },
+      { event: '*', schema: 'public', table: 'lunch_sessions', filter: `id=eq.${sessionId}` },
       schedule,
     )
     channel.subscribe()
@@ -88,7 +88,12 @@ export function useSessionData(code: string) {
       .channel(`reviews-${sessionId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'reviews', filter: `session_id=eq.${sessionId}` },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'lunch_reviews',
+          filter: `session_id=eq.${sessionId}`,
+        },
         schedule,
       )
       .subscribe()

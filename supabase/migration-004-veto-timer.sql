@@ -2,10 +2,10 @@
 -- Supabase: SQL Editor -> New query -> paste -> Run.
 -- Requires migration-002 (suggest_minutes, rank_base_seconds). Existing sessions get a 0s veto window.
 
-alter table public.sessions add column if not exists veto_seconds int not null default 0;
-alter table public.sessions add column if not exists veto_base_seconds int not null default 60;
+alter table public.lunch_sessions add column if not exists veto_seconds int not null default 0;
+alter table public.lunch_sessions add column if not exists veto_base_seconds int not null default 60;
 
-create or replace function public.session_phase(s public.sessions)
+create or replace function public.session_phase(s public.lunch_sessions)
 returns text language sql stable as $$
   select case
     when now() < s.suggest_ends_at then 'suggest'
@@ -45,7 +45,7 @@ begin
       v_code := v_code || substr(v_alphabet, 1 + floor(random() * length(v_alphabet))::int, 1);
     end loop;
     begin
-      insert into sessions (code, name, creator_id, suggest_ends_at, rank_seconds,
+      insert into lunch_sessions (code, name, creator_id, suggest_ends_at, rank_seconds,
                             suggest_minutes, rank_base_seconds, veto_seconds, veto_base_seconds)
       values (v_code, trim(p_name), p_creator_id,
               now() + make_interval(mins => p_suggest_minutes), p_rank_seconds,
@@ -61,27 +61,27 @@ create or replace function public.toggle_veto(p_option_id uuid, p_client_id text
 returns boolean
 language plpgsql security definer set search_path = public as $$
 declare
-  s sessions;
-  o options;
-  p participants;
+  s lunch_sessions;
+  o lunch_options;
+  p lunch_participants;
   v_limit int;
   v_used int;
 begin
-  select * into o from options where id = p_option_id;
+  select * into o from lunch_options where id = p_option_id;
   if not found then raise exception 'Option not found'; end if;
-  select * into s from sessions where id = o.session_id;
-  select * into p from participants where session_id = s.id and client_id = p_client_id;
+  select * into s from lunch_sessions where id = o.session_id;
+  select * into p from lunch_participants where session_id = s.id and client_id = p_client_id;
   if not found then raise exception 'Join the session first'; end if;
   if session_phase(s) <> 'veto' then raise exception 'Vetoing is not open'; end if;
 
-  if exists (select 1 from vetoes where option_id = o.id and participant_id = p.id) then
-    delete from vetoes where option_id = o.id and participant_id = p.id;
+  if exists (select 1 from lunch_vetoes where option_id = o.id and participant_id = p.id) then
+    delete from lunch_vetoes where option_id = o.id and participant_id = p.id;
     return false;
   end if;
-  select count(*) - 1 into v_limit from participants where session_id = s.id;
-  select count(*) into v_used from vetoes where session_id = s.id and participant_id = p.id;
+  select count(*) - 1 into v_limit from lunch_participants where session_id = s.id;
+  select count(*) into v_used from lunch_vetoes where session_id = s.id and participant_id = p.id;
   if v_used >= v_limit then raise exception 'No vetoes left'; end if;
-  insert into vetoes (option_id, participant_id, session_id) values (o.id, p.id, s.id);
+  insert into lunch_vetoes (option_id, participant_id, session_id) values (o.id, p.id, s.id);
   return true;
 end $$;
 
@@ -89,20 +89,20 @@ create or replace function public.extend_phase(p_code text, p_client_id text, p_
 returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  s sessions;
+  s lunch_sessions;
   v_phase text;
 begin
-  select * into s from sessions where code = lower(p_code);
+  select * into s from lunch_sessions where code = lower(p_code);
   if not found then raise exception 'Session not found'; end if;
   if s.creator_id <> p_client_id then raise exception 'Only the creator can change timers'; end if;
   if p_seconds not between 30 and 10800 then raise exception 'Invalid extension'; end if;
   v_phase := session_phase(s);
   if v_phase = 'suggest' then
-    update sessions set suggest_ends_at = suggest_ends_at + make_interval(secs => p_seconds) where id = s.id;
+    update lunch_sessions set suggest_ends_at = suggest_ends_at + make_interval(secs => p_seconds) where id = s.id;
   elsif v_phase = 'veto' then
-    update sessions set veto_seconds = least(86400, veto_seconds + p_seconds) where id = s.id;
+    update lunch_sessions set veto_seconds = least(86400, veto_seconds + p_seconds) where id = s.id;
   elsif v_phase = 'rank' then
-    update sessions set rank_seconds = least(86400, rank_seconds + p_seconds) where id = s.id;
+    update lunch_sessions set rank_seconds = least(86400, rank_seconds + p_seconds) where id = s.id;
   else
     raise exception 'Session has finished';
   end if;
@@ -112,21 +112,21 @@ create or replace function public.end_phase_early(p_code text, p_client_id text)
 returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  s sessions;
+  s lunch_sessions;
   v_phase text;
 begin
-  select * into s from sessions where code = lower(p_code);
+  select * into s from lunch_sessions where code = lower(p_code);
   if not found then raise exception 'Session not found'; end if;
   if s.creator_id <> p_client_id then raise exception 'Only the creator can change timers'; end if;
   v_phase := session_phase(s);
   if v_phase = 'suggest' then
-    update sessions set suggest_ends_at = now() where id = s.id;
+    update lunch_sessions set suggest_ends_at = now() where id = s.id;
   elsif v_phase = 'veto' then
-    update sessions
+    update lunch_sessions
       set veto_seconds = floor(extract(epoch from (now() - suggest_ends_at)))::int
       where id = s.id;
   elsif v_phase = 'rank' then
-    update sessions
+    update lunch_sessions
       set rank_seconds = floor(extract(epoch from (now() - suggest_ends_at)))::int - veto_seconds
       where id = s.id;
   end if;
@@ -136,23 +136,23 @@ create or replace function public.reset_phase_timer(p_code text, p_client_id tex
 returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  s sessions;
+  s lunch_sessions;
   v_phase text;
 begin
-  select * into s from sessions where code = lower(p_code);
+  select * into s from lunch_sessions where code = lower(p_code);
   if not found then raise exception 'Session not found'; end if;
   if s.creator_id <> p_client_id then raise exception 'Only the creator can change timers'; end if;
   v_phase := session_phase(s);
   if v_phase = 'suggest' then
-    update sessions
+    update lunch_sessions
       set suggest_ends_at = now() + make_interval(mins => suggest_minutes)
       where id = s.id;
   elsif v_phase = 'veto' then
-    update sessions
+    update lunch_sessions
       set veto_seconds = floor(extract(epoch from (now() - suggest_ends_at)))::int + veto_base_seconds
       where id = s.id;
   elsif v_phase = 'rank' then
-    update sessions
+    update lunch_sessions
       set rank_seconds = floor(extract(epoch from (now() - suggest_ends_at)))::int
                          - veto_seconds + rank_base_seconds
       where id = s.id;

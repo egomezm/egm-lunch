@@ -19,5 +19,5 @@ jobs:
           curl --fail --silent --show-error --retry 3 --max-time 30 \
             -H "apikey: $SUPABASE_KEY" \
             -H "Authorization: Bearer $SUPABASE_KEY" \
-            "$SUPABASE_URL/rest/v1/sessions?select=id&limit=1" > /dev/null
+            "$SUPABASE_URL/rest/v1/lunch_sessions?select=id&limit=1" > /dev/null
           echo "Supabase responded OK"
