@@ -1,15 +1,13 @@
 -- Prefix every table with "lunch_" so this project's tables are easy to tell apart in a shared Supabase project.
--- Safe to re-run: tables are only renamed if the old name still exists. Run it BEFORE deploying the matching app version.
+-- Safe to re-run. Run it BEFORE deploying the matching app version.
 
-do $$
-declare t text;
-begin
-  foreach t in array array['sessions', 'participants', 'options', 'vetoes', 'ballots', 'reviews'] loop
-    if to_regclass('public.' || t) is not null and to_regclass('public.lunch_' || t) is null then
-      execute format('alter table public.%I rename to %I', t, 'lunch_' || t);
-    end if;
-  end loop;
-end $$;
+-- Renames only; no rows are deleted or changed. "if exists" makes it a no-op for tables already renamed.
+alter table if exists public.sessions rename to lunch_sessions;
+alter table if exists public.participants rename to lunch_participants;
+alter table if exists public.options rename to lunch_options;
+alter table if exists public.vetoes rename to lunch_vetoes;
+alter table if exists public.ballots rename to lunch_ballots;
+alter table if exists public.reviews rename to lunch_reviews;
 
 -- Function bodies refer to tables by name, so they are recreated against the new names.
 create or replace function public.session_phase(s public.lunch_sessions)
